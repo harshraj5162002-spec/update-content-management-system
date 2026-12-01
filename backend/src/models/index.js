@@ -171,6 +171,14 @@ const SystemSettings = createModel('SystemSettings', {
   value: { type: Schema.Types.Mixed, required: true },
 });
 
+const ChatMessage = createModel('ChatMessage', {
+  senderId: { type: String, required: true, index: true },
+  recipientId: { type: String, required: true, index: true },
+  body: { type: String, required: true, maxlength: 2000 },
+  createdAt: { type: Date, default: Date.now },
+  readAt: { type: Date, default: undefined },
+}, [[{ senderId: 1, recipientId: 1, createdAt: -1 }], [{ recipientId: 1, senderId: 1, createdAt: -1 }]]);
+
 module.exports = {
   User,
   Article,
@@ -189,4 +197,5 @@ module.exports = {
   AuditLog,
   FreshnessAlert,
   SystemSettings,
+  ChatMessage,
 };

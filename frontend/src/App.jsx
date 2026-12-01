@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Activity, AlertTriangle, BarChart3, Bell, BookOpen, Bookmark, CheckCircle2, Clock3, Compass, Eye, EyeOff, FileText, Heart, History, LayoutDashboard, LogIn, LogOut, Menu, MessageSquare, PenLine, Search, Settings, ShieldCheck, Sparkles, Tags, TrendingUp, Users, WandSparkles, X } from 'lucide-react';
+import { Activity, AlertTriangle, ArrowLeft, BarChart3, Bell, BookOpen, Bookmark, CheckCircle2, Clock3, Compass, Eye, EyeOff, FileText, Heart, History, LayoutDashboard, LogIn, LogOut, Menu, MessageSquare, Moon, PenLine, Search, Send, Settings, ShieldCheck, Sparkles, Sun, Tags, TrendingUp, Users, WandSparkles, X, Zap } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
 const DEMO_ADMIN_EMAIL = import.meta.env.DEV ? import.meta.env.VITE_DEMO_ADMIN_EMAIL?.trim() || '' : '';
@@ -30,6 +30,20 @@ async function apiRequest(path, options = {}) {
   }
 
   return response.json();
+}
+
+function getChatSocketUrl() {
+  const socketUrl = new URL(API_BASE, window.location.origin);
+  socketUrl.protocol = socketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+  socketUrl.pathname = '/ws/chat';
+  socketUrl.search = '';
+  socketUrl.hash = '';
+  return socketUrl.toString();
+}
+
+function appendChatMessage(messages, message) {
+  if (messages.some((item) => item.id === message.id)) return messages;
+  return [...messages, message].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 }
 
 function isStoredArticleDraft(value) {
@@ -128,11 +142,35 @@ function getCloudAutosavePayload(form) {
 function App() {
   const [token, setToken] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('token') || localStorage.getItem('cms-token') || '');
   const [user, setUser] = useState(null);
+  const [themeMode, setThemeMode] = useState(() => {
+    const savedTheme = localStorage.getItem('signal-theme');
+    return ['system', 'light', 'dark'].includes(savedTheme) ? savedTheme : 'light';
+  });
+  const [systemPrefersDark, setSystemPrefersDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const [accent, setAccent] = useState(() => {
+    const savedAccent = localStorage.getItem('signal-accent');
+    return ['sage', 'violet', 'ocean', 'berry'].includes(savedAccent) ? savedAccent : 'sage';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const oauthAuthPending = useRef(Boolean(new URLSearchParams(window.location.hash.slice(1)).get('token')));
   const navigate = useNavigate();
   const location = useLocation();
+  const theme = themeMode === 'system' ? systemPrefersDark ? 'dark' : 'light' : themeMode;
+
+  useEffect(() => {
+    const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
+    const updateSystemTheme = () => setSystemPrefersDark(colorScheme.matches);
+    colorScheme.addEventListener('change', updateSystemTheme);
+    return () => colorScheme.removeEventListener('change', updateSystemTheme);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('signal-theme', themeMode);
+    localStorage.setItem('signal-accent', accent);
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.accent = accent;
+  }, [themeMode, theme, accent]);
 
   useEffect(() => {
     const fragment = new URLSearchParams(location.hash.slice(1));
@@ -226,26 +264,32 @@ function App() {
       { to: '/settings', label: 'Settings', icon: Settings },
     ] : []),
   ];
+  const communityLinks = token ? [
+    { to: '/members', label: 'Members', icon: Users },
+    { to: '/messages', label: 'Messages', icon: MessageSquare },
+  ] : [];
   const isAdminDashboard = user?.role === 'admin' && ['/app', '/admin'].includes(location.pathname);
   const profileName = isAdminDashboard ? 'Admin' : user?.name || 'Account';
 
   if (location.pathname === '/') {
-    return <LandingPage user={user} token={token} />;
+    return <LandingPage user={user} token={token} theme={theme} setThemeMode={setThemeMode} />;
   }
 
   return (
-    <div className={`app-shell${isAuthPage ? ' auth-shell' : ''}`}>
+    <div className={`app-shell${isAuthPage ? ' auth-shell' : ''}`} data-theme={theme}>
       {!isAuthPage && (
         <aside className={`app-sidebar${mobileMenuOpen ? ' open' : ''}`}>
           <Link to="/" className="brand-wrap sidebar-brand" onClick={() => setMobileMenuOpen(false)}>
-            <div className="brand-mark">S</div>
-            <div><div className="brand-name">Signal CMS</div><div className="brand-subtitle">Editorial intelligence</div></div>
+            <div className="brand-mark">C</div>
+            <div><div className="brand-name">ContentCMS</div><div className="brand-subtitle">Create • Manage • Grow</div></div>
           </Link>
           <nav className="sidebar-nav" aria-label="Workspace navigation">
             {readerLinks.length > 0 && <><span className="nav-section-label">DISCOVER</span>{readerLinks.map((item) => <SidebarLink key={item.to} item={item} onNavigate={() => setMobileMenuOpen(false)} />)}</>}
             {workspaceLinks.length > 0 && <>{user?.role !== 'admin' && token && <span className="nav-section-label">WORKSPACE</span>}{workspaceLinks.map((item) => <SidebarLink key={`${item.to}-${item.label}`} item={item} onNavigate={() => setMobileMenuOpen(false)} />)}</>}
+            {communityLinks.length > 0 && <><span className="nav-section-label">COMMUNITY</span>{communityLinks.map((item) => <SidebarLink key={item.to} item={item} onNavigate={() => setMobileMenuOpen(false)} />)}</>}
             {utilityLinks.length > 0 && <span className="nav-section-label">TOOLS</span>}
             {utilityLinks.map((item) => <SidebarLink key={item.to} item={item} onNavigate={() => setMobileMenuOpen(false)} />)}
+            {!isAuthPage && <AppearanceControls themeMode={themeMode} onThemeModeChange={setThemeMode} accent={accent} onAccentChange={setAccent} />}
           </nav>
           <div className="sidebar-promo">
             <Sparkles size={17} />
@@ -269,6 +313,7 @@ function App() {
             </form>
           )}
           <div className="topbar-actions">
+            {isAuthPage && <ThemeToggleButton className="auth-theme-toggle" theme={theme} onToggle={() => setThemeMode(theme === 'light' ? 'dark' : 'light')} />}
             {token && <Link to="/notifications" className="ghost-button notification-link" aria-label="Notifications"><Bell size={17} /></Link>}
             {token ? (
               <div className="profile-menu">
@@ -308,10 +353,14 @@ function App() {
               <Route path="/categories/:id" element={<SearchPage key={location.pathname} />} />
               <Route path="/authors" element={<AuthorsPage />} />
               <Route path="/authors/:id" element={<AuthorProfilePage />} />
+              <Route path="/members" element={token ? <MembersPage user={user} /> : <AccessNotice message="Sign in to browse member profiles." />} />
+              <Route path="/members/:id" element={token ? <MemberProfilePage key={location.pathname} user={user} /> : <AccessNotice message="Sign in to view this member profile." />} />
+              <Route path="/messages" element={token ? <MessagesPage key="messages-inbox" user={user} /> : <AccessNotice message="Sign in to view your messages." />} />
+              <Route path="/messages/:id" element={token ? <MessagesPage key={location.pathname} user={user} /> : <AccessNotice message="Sign in to start a chat." />} />
               <Route path="/saved" element={<ArticleCollectionPage title="Saved articles" endpoint="/me/bookmarks" authenticated />} />
               <Route path="/history" element={<ArticleCollectionPage title="Reading history" endpoint="/me/history" authenticated />} />
               <Route path="/reader/analytics" element={<ReaderAnalyticsPage user={user} />} />
-              <Route path="/notifications" element={<NotificationsPage />} />
+              <Route path="/notifications" element={<NotificationsPage user={user} />} />
               <Route path="/settings" element={<SettingsPage user={user} />} />
               <Route path="/author" element={<AuthorDashboardPage user={user} />} />
               <Route path="/author/articles" element={<AuthorArticlesPage user={user} />} />
@@ -339,74 +388,184 @@ function App() {
   );
 }
 
-function LandingPage({ user, token }) {
+function AppearanceControls({ themeMode, onThemeModeChange, accent, onAccentChange }) {
+  const themes = [
+    { value: 'system', label: 'System' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ];
+  const accents = [
+    { value: 'sage', label: 'Sage' },
+    { value: 'violet', label: 'Violet' },
+    { value: 'ocean', label: 'Ocean' },
+    { value: 'berry', label: 'Berry' },
+  ];
+
+  return (
+    <section className="sidebar-appearance" aria-label="Appearance settings">
+      <span className="appearance-title">APPEARANCE</span>
+      <div className="appearance-theme-options" role="group" aria-label="Theme">
+        {themes.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className={themeMode === option.value ? 'active' : ''}
+            onClick={() => onThemeModeChange(option.value)}
+            aria-pressed={themeMode === option.value}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <div className="appearance-accent-options" role="group" aria-label="Accent color">
+        {accents.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className={`accent-swatch accent-swatch-${option.value}${accent === option.value ? ' active' : ''}`}
+            onClick={() => onAccentChange(option.value)}
+            aria-label={`${option.label} accent`}
+            aria-pressed={accent === option.value}
+            title={`${option.label} accent`}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ThemeToggleButton({ theme, onToggle, className = 'landing-theme-toggle' }) {
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={onToggle}
+      aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+      title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+    >
+      {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+      <span>{theme === 'light' ? 'Dark mode' : 'Light mode'}</span>
+    </button>
+  );
+}
+
+function LandingPage({ user, token, theme, setThemeMode }) {
   const appPath = !token ? '/app' : user?.role === 'admin' ? '/admin' : user?.role === 'author' ? '/author' : '/app';
 
   return (
-    <main className="landing-page">
-      <section className="landing-hero">
-        <LandingIllustration />
+    <main className="landing-page" data-theme={theme}>
+      <section className="cms-hero">
         <header className="landing-nav">
-          <Link to="/" className="landing-brand" aria-label="Signal home">
-            <span className="landing-brand-mark"><BookOpen size={19} /></span>
-            <span>Signal<span className="landing-brand-light">CMS</span></span>
+          <Link to="/" className="landing-brand cms-brand" aria-label="ContentCMS home">
+            <span className="cms-brand-mark"><span /><span /><span /></span>
+            <span className="cms-brand-text">Content<span>CMS</span><small>Create • Manage • Grow</small></span>
           </Link>
-          <nav aria-label="Main navigation">
-            <Link to="/explore">Explore</Link>
-            <Link to="/trending">Discover</Link>
-            <Link to="/authors">Contributors</Link>
-            <a href="#how-it-works">Our approach</a>
+          <nav className="cms-nav" aria-label="Main navigation">
+            <a href="#features">Features</a>
+            <a href="#about">About</a>
+            <a href="#how-it-works">How it works</a>
+            <a href="#contact">Contact</a>
           </nav>
-          <Link to={appPath} className="landing-enter">Enter app <span aria-hidden="true">↗</span></Link>
+          <div className="landing-nav-actions">
+            <ThemeToggleButton theme={theme} onToggle={() => setThemeMode(theme === 'light' ? 'dark' : 'light')} />
+            {!token && <Link to="/auth" className="cms-login">Sign in</Link>}
+            <Link to={token ? appPath : '/auth'} className="landing-enter cms-signup">Start for free <span aria-hidden="true">→</span></Link>
+          </div>
         </header>
 
-        <div className="landing-hero-content">
-          <article className="landing-copy-card">
-            <span className="landing-eyebrow"><span aria-hidden="true" />A community for curious minds</span>
-            <div className="landing-card-brand">
-              <span className="landing-card-mark">S</span>
-              <strong>Signal</strong>
-            </div>
-            <h1>Discover ideas.<br /><em>Connect perspectives.</em></h1>
-            <p>A collaborative space where thoughtful stories spark better conversations and good ideas grow into lasting knowledge.</p>
+        <div className="cms-hero-content">
+          <article className="cms-copy">
+            <span className="cms-eyebrow"><Sparkles size={15} /> THE EDITORIAL WORKSPACE</span>
+            <h1>Make room for <em>great content.</em></h1>
+            <p>Plan, create, review and publish from one calm, connected workspace. ContentCMS gives your team the tools to do its best work.</p>
             <div className="landing-actions">
-              <Link to="/trending" className="landing-primary">Explore the community <span aria-hidden="true">→</span></Link>
-              <a href="#how-it-works" className="landing-secondary">See how it works <span aria-hidden="true">↓</span></a>
+              <Link to={token ? appPath : '/auth'} className="landing-primary cms-primary">Explore ContentCMS <span aria-hidden="true">→</span></Link>
+              <a href="#features" className="landing-secondary cms-demo">See what you can do <span aria-hidden="true">↓</span></a>
+            </div>
+            <div className="cms-proof-row">
+              <span><CheckCircle2 size={15} /> Built for real editorial workflows</span>
+              <span><ShieldCheck size={15} /> Thoughtful moderation tools</span>
             </div>
           </article>
-        </div>
 
-        <div className="landing-art-caption" aria-hidden="true">
-          <span className="landing-caption-dot" />
-          <span>Many voices. One shared space.</span>
+          <div className="cms-hero-visual">
+            <img src="/contentcms-hero.jpeg" alt="Colorful CMS letters representing a creative content management system" />
+            <div className="cms-image-note"><span className="cms-image-note-mark">C</span><span><strong>Ideas to impact</strong><small>Every story, in good hands.</small></span></div>
+            <span className="cms-image-caption">CREATE WITH CLARITY</span>
+          </div>
+        </div>
+        <div className="cms-hero-bottom">
+          <span>ONE WORKSPACE, FROM FIRST IDEA TO PUBLISHED STORY</span>
+          <a href="#features" aria-label="Scroll to features">↓</a>
         </div>
       </section>
 
-      <section className="landing-about" id="how-it-works">
-        <div className="landing-about-heading">
-          <span className="landing-section-eyebrow">A better place for ideas</span>
-          <h2>Read with curiosity.<br /><em>Share with purpose.</em></h2>
-          <p>Signal brings readers and writers together around clear, useful stories — with thoughtful discovery and an editorial process built for trust.</p>
+      <section className="cms-feature-section" id="features">
+        <div className="cms-section-heading">
+          <span>LESS BUSYWORK. MORE GOOD WORK.</span>
+          <h2>Everything your content needs,<br />all in one place.</h2>
+          <p>Bring your publishing workflow together with practical tools for creators and the people who support them.</p>
         </div>
-        <div className="landing-feature-grid">
-          <article className="landing-feature">
-            <span className="landing-feature-icon"><Compass size={20} /></span>
-            <h3>Find a fresh perspective</h3>
-            <p>Explore stories and topics that make room for more than one point of view.</p>
+        <div className="cms-feature-grid">
+          <article className="cms-feature-card">
+            <span className="cms-feature-icon"><PenLine size={21} /></span>
+            <span className="cms-feature-index">01 / CREATE</span>
+            <h3>A better place to write</h3>
+            <p>Shape drafts, organize ideas and keep every article moving forward.</p>
           </article>
-          <article className="landing-feature">
-            <span className="landing-feature-icon landing-feature-icon-pink"><PenLine size={20} /></span>
-            <h3>Give good ideas a voice</h3>
-            <p>Writers can shape drafts into polished stories with a clear path to publishing.</p>
+          <article className="cms-feature-card">
+            <span className="cms-feature-icon blue"><ShieldCheck size={21} /></span>
+            <span className="cms-feature-index">02 / REVIEW</span>
+            <h3>Review with confidence</h3>
+            <p>Clear moderation workflows help teams keep quality and trust in focus.</p>
           </article>
-          <article className="landing-feature">
-            <span className="landing-feature-icon landing-feature-icon-green"><Users size={20} /></span>
-            <h3>Grow knowledge together</h3>
-            <p>Join a community that values useful conversations, context, and care.</p>
+          <article className="cms-feature-card">
+            <span className="cms-feature-icon green"><Zap size={21} /></span>
+            <span className="cms-feature-index">03 / PUBLISH</span>
+            <h3>Publish without friction</h3>
+            <p>Manage content status and take stories from draft to live with ease.</p>
+          </article>
+          <article className="cms-feature-card">
+            <span className="cms-feature-icon orange"><TrendingUp size={21} /></span>
+            <span className="cms-feature-index">04 / LEARN</span>
+            <h3>Understand what works</h3>
+            <p>See useful engagement signals and make more informed decisions.</p>
           </article>
         </div>
-        <Link to={appPath} className="landing-about-link">Step into Signal <span aria-hidden="true">→</span></Link>
       </section>
+
+      <section className="cms-about" id="about">
+        <div className="cms-about-copy">
+          <span className="cms-section-kicker">MADE FOR THE WHOLE TEAM</span>
+          <h2>Good publishing is a team effort.</h2>
+          <p>ContentCMS brings authors, editors and administrators into the same clear process—so every contribution has a path from idea to audience.</p>
+          <Link to={appPath} className="cms-about-button">Take a look inside <span>→</span></Link>
+        </div>
+        <div className="cms-about-panel">
+          <div className="cms-about-panel-header"><span>THE CONTENT CYCLE</span><span className="cms-live-dot">CONNECTED</span></div>
+          <div className="cms-cycle-row"><span className="cms-cycle-number">01</span><span className="cms-cycle-icon"><PenLine size={18} /></span><span><strong>Create</strong><small>Give good ideas a place to grow</small></span><CheckCircle2 size={17} /></div>
+          <div className="cms-cycle-row"><span className="cms-cycle-number">02</span><span className="cms-cycle-icon"><ShieldCheck size={18} /></span><span><strong>Review</strong><small>Keep quality and trust in view</small></span><CheckCircle2 size={17} /></div>
+          <div className="cms-cycle-row"><span className="cms-cycle-number">03</span><span className="cms-cycle-icon"><Send size={18} /></span><span><strong>Publish</strong><small>Share your work with the world</small></span><CheckCircle2 size={17} /></div>
+          <div className="cms-panel-footer"><span>One thoughtful workflow</span><span>→</span></div>
+        </div>
+      </section>
+
+      <section className="cms-steps" id="how-it-works">
+        <div className="cms-steps-heading"><span>GET STARTED, STAY IN FLOW</span><h2>Simple from day one.</h2><p>Everything you need to get moving, without a complicated setup.</p></div>
+        <div className="cms-step"><b>1</b><Users size={23} /><h3>Join your workspace</h3><p>Set up your account</p></div>
+        <div className="cms-step"><b>2</b><PenLine size={23} /><h3>Build your workflow</h3><p>Create and review</p></div>
+        <div className="cms-step"><b>3</b><Activity size={23} /><h3>Publish with purpose</h3><p>Share and learn</p></div>
+      </section>
+
+      <footer className="cms-footer" id="contact">
+        <Link to="/" className="landing-brand cms-brand">
+          <span className="cms-brand-mark"><span /><span /><span /></span>
+          <span className="cms-brand-text">Content<span>CMS</span><small>Create • Manage • Grow</small></span>
+        </Link>
+        <span className="cms-footer-note">Thoughtful tools for the stories you want to tell.</span>
+        <nav aria-label="Footer navigation"><a href="#features">Features</a><a href="#about">About</a><Link to="/auth">Sign in</Link></nav>
+        <small>© {new Date().getFullYear()} ContentCMS</small>
+      </footer>
     </main>
   );
 }
@@ -1474,7 +1633,7 @@ function AdminDashboardPage({ user }) {
   const isPreview = !localStorage.getItem('cms-token');
 
   return (
-    <main className="page-content cms-dashboard">
+    <main className="page-content admin-dashboard-page">
       <div className="dashboard-welcome">
         <div>
           <h1>Welcome to your dashboard <b aria-hidden="true">👋</b></h1>
@@ -1756,12 +1915,296 @@ function AuthorProfilePage() {
   </main>;
 }
 
+function MembersPage({ user }) {
+  const [items, setItems] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    apiRequest('/members')
+      .then((data) => setItems(data.items || []))
+      .catch((loadError) => setError(loadError.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  return (
+    <main className="page-content">
+      <PageHeading
+        eyebrow="Community"
+        title="Members"
+        description="Discover writers and readers. Profiles are visible to signed-in members."
+        action={<Link to="/messages" className="secondary-button"><MessageSquare size={16} />Messages</Link>}
+      />
+      {loading ? <div className="page-panel">Loading members…</div> : error ? <div className="page-panel error-panel">{error}</div> : items.length ? (
+        <div className="member-card-grid">
+          {items.map(({ member, stats }) => (
+            <article className="member-card" key={member.id}>
+              <Link className="member-card-person" to={`/members/${member.id}`}>
+                <span className="avatar-circle large-avatar">{member.avatar || member.name?.slice(0, 1)}</span>
+                <span className="member-card-identity">
+                  <strong>{member.name}</strong>
+                  <small>{member.role}</small>
+                </span>
+              </Link>
+              <p>{member.bio || 'Signal CMS community member.'}</p>
+              <div className="member-card-stats">
+                <span>{stats.publishedArticles} published {stats.publishedArticles === 1 ? 'article' : 'articles'}</span>
+                {stats.topics?.length > 0 && <span>{stats.topics.slice(0, 2).join(' · ')}</span>}
+              </div>
+              <div className="member-card-actions">
+                <Link to={`/members/${member.id}`} className="secondary-button">View profile</Link>
+                {member.id !== user?.id && <Link to={`/messages/${member.id}`} className="primary-button"><MessageSquare size={15} />Chat</Link>}
+              </div>
+            </article>
+          ))}
+        </div>
+      ) : <div className="empty-state"><Users size={24} /><h2>No members yet</h2></div>}
+    </main>
+  );
+}
+
+function MemberProfilePage({ user }) {
+  const { id } = useParams();
+  const [profile, setProfile] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    apiRequest(`/members/${encodeURIComponent(id)}`)
+      .then(setProfile)
+      .catch((loadError) => setError(loadError.message));
+  }, [id]);
+
+  if (error) return <main className="page-panel error-panel">{error}</main>;
+  if (!profile) return <main className="page-panel">Loading member profile…</main>;
+
+  const { member, stats } = profile;
+  return (
+    <main className="page-content">
+      <Link to="/members" className="member-back-link"><ArrowLeft size={16} />All members</Link>
+      <section className="member-profile-card">
+        <span className="avatar-circle member-profile-avatar">{member.avatar || member.name?.slice(0, 1)}</span>
+        <div className="member-profile-copy">
+          <span className="badge">{member.role}</span>
+          <h1>{member.name}</h1>
+          <p>{member.bio || 'Signal CMS community member.'}</p>
+          <small>{member.joinedAt ? `Member since ${new Date(member.joinedAt).toLocaleDateString()}` : 'Signal CMS member'}</small>
+        </div>
+        {member.id !== user?.id && <Link to={`/messages/${member.id}`} className="primary-button"><MessageSquare size={16} />Chat</Link>}
+      </section>
+      <section className="stats-grid member-profile-stats">
+        <div className="stat-box"><span>Published articles</span><strong>{stats.publishedArticles}</strong></div>
+        <div className="stat-box"><span>Reads</span><strong>{stats.views.toLocaleString()}</strong></div>
+        <div className="stat-box"><span>Engagement</span><strong>{stats.engagementRate}%</strong></div>
+        <div className="stat-box"><span>Topics</span><strong>{stats.topics.length}</strong></div>
+      </section>
+      <PageHeading eyebrow="Published work" title="Articles" />
+      <ArticleList items={profile.articles} empty="This member has no published articles yet." />
+    </main>
+  );
+}
+
+function MessagesPage({ user }) {
+  const { id: memberId } = useParams();
+  const [conversations, setConversations] = useState([]);
+  const [member, setMember] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState('connecting');
+  const messageListRef = useRef(null);
+
+  const refreshConversations = useCallback(async () => {
+    const data = await apiRequest('/chat/conversations');
+    setConversations(data.items || []);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const requests = [apiRequest('/chat/conversations')];
+    if (memberId) {
+      requests.push(
+        apiRequest(`/members/${encodeURIComponent(memberId)}`),
+        apiRequest(`/chat/${encodeURIComponent(memberId)}/messages`)
+      );
+    }
+
+    Promise.all(requests)
+      .then(([conversationData, profileData, messageData]) => {
+        if (cancelled) return;
+        setConversations(conversationData.items || []);
+        if (profileData) setMember(profileData.member);
+        if (messageData) setMessages(messageData.items || []);
+      })
+      .catch((loadError) => {
+        if (!cancelled) setError(loadError.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => { cancelled = true; };
+  }, [memberId]);
+
+  useEffect(() => {
+    if (!memberId) return undefined;
+    const messageList = messageListRef.current;
+    if (messageList) messageList.scrollTop = messageList.scrollHeight;
+    return undefined;
+  }, [memberId, messages]);
+
+  useEffect(() => {
+    const token = localStorage.getItem('cms-token');
+    if (!token) return undefined;
+
+    let stopped = false;
+    let retryTimer;
+    let socket;
+    function connect() {
+      if (stopped) return;
+      setConnectionStatus('connecting');
+      socket = new WebSocket(getChatSocketUrl());
+      socket.addEventListener('open', () => {
+        socket.send(JSON.stringify({ type: 'authenticate', token }));
+      });
+      socket.addEventListener('message', (event) => {
+        let payload;
+        try {
+          payload = JSON.parse(event.data);
+        } catch {
+          setError('A live chat update could not be read.');
+          return;
+        }
+        if (payload.type === 'authenticated') {
+          setConnectionStatus('live');
+          return;
+        }
+        if (payload.type !== 'message') return;
+
+        refreshConversations().catch((loadError) => setError(loadError.message));
+        if (!memberId || (payload.message.senderId !== memberId && payload.message.recipientId !== memberId)) return;
+        setMessages((current) => appendChatMessage(current, payload.message));
+        if (payload.message.senderId === memberId) {
+          apiRequest(`/chat/${encodeURIComponent(memberId)}/messages`)
+            .then((data) => setMessages(data.items || []))
+            .catch((loadError) => setError(loadError.message));
+        }
+      });
+      socket.addEventListener('error', () => setConnectionStatus('offline'));
+      socket.addEventListener('close', (event) => {
+        if (stopped) return;
+        if (event.code === 4401) {
+          setConnectionStatus('auth-error');
+          return;
+        }
+        setConnectionStatus('reconnecting');
+        retryTimer = setTimeout(connect, 2000);
+      });
+    }
+    connect();
+
+    return () => {
+      stopped = true;
+      clearTimeout(retryTimer);
+      socket?.close();
+    };
+  }, [memberId, refreshConversations]);
+
+  async function sendMessage(event) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!memberId || !text || sending) return;
+    setSending(true);
+    setError('');
+    try {
+      const data = await apiRequest(`/chat/${encodeURIComponent(memberId)}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ message: text }),
+      });
+      setMessages((current) => appendChatMessage(current, data.message));
+      setDraft('');
+      await refreshConversations();
+    } catch (sendError) {
+      setError(sendError.message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <main className="page-content">
+      <PageHeading eyebrow="Community" title="Messages" description="Private one-to-one chats with Signal CMS members." />
+      {error && <div className="page-panel error-panel" role="alert">{error}</div>}
+      {loading ? <div className="page-panel">Loading messages…</div> : (
+        <section className="chat-layout">
+          <aside className="chat-inbox">
+            <div className="chat-inbox-heading"><h2>Inbox</h2><Link to="/members">Find members</Link></div>
+            {conversations.length ? conversations.map((conversation) => (
+              <Link
+                key={conversation.member.id}
+                to={`/messages/${conversation.member.id}`}
+                className={`chat-conversation${conversation.member.id === memberId ? ' active' : ''}`}
+              >
+                <span className="avatar-circle">{conversation.member.avatar || conversation.member.name?.slice(0, 1)}</span>
+                <span className="chat-conversation-copy">
+                  <strong>{conversation.member.name}</strong>
+                  <small>{conversation.lastMessage.senderId === user?.id ? 'You: ' : ''}{conversation.lastMessage.body}</small>
+                </span>
+                {conversation.unreadCount > 0 && <span className="chat-unread-count">{conversation.unreadCount}</span>}
+              </Link>
+            )) : <p className="chat-empty-inbox">No conversations yet. Browse members to start a chat.</p>}
+          </aside>
+
+          <section className="chat-thread">
+            {member ? (
+              <>
+                <header className="chat-thread-header">
+                  <Link to={`/members/${member.id}`} className="chat-peer">
+                    <span className="avatar-circle">{member.avatar || member.name?.slice(0, 1)}</span>
+                    <span><strong>{member.name}</strong><small>{member.role}</small></span>
+                  </Link>
+                  <span className={`chat-connection-status ${connectionStatus}`}>{connectionStatus === 'live' ? 'Live' : connectionStatus === 'auth-error' ? 'Sign in again' : connectionStatus}</span>
+                </header>
+                <div className="chat-message-list" ref={messageListRef} aria-live="polite">
+                  {messages.length ? messages.map((message) => (
+                    <article className={`chat-message${message.senderId === memberId ? '' : ' own'}`} key={message.id}>
+                      <p>{message.body}</p>
+                      <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+                    </article>
+                  )) : <div className="chat-thread-empty"><MessageSquare size={22} /><p>Start the conversation with {member.name}.</p></div>}
+                </div>
+                <form className="chat-compose" onSubmit={sendMessage}>
+                  <textarea
+                    aria-label="Write a message"
+                    placeholder="Write a message…"
+                    maxLength={2000}
+                    rows={2}
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                  />
+                  <button type="submit" className="primary-button" disabled={!draft.trim() || sending} aria-label="Send message">
+                    <Send size={17} />Send
+                  </button>
+                </form>
+              </>
+            ) : (
+              <div className="chat-select-prompt"><MessageSquare size={28} /><h2>Choose a conversation</h2><p>Select a chat or browse members to start a new one.</p><Link to="/members" className="primary-button"><Users size={16} />Browse members</Link></div>
+            )}
+          </section>
+        </section>
+      )}
+    </main>
+  );
+}
+
 function ArticleList({ items, empty = 'No articles to display.' }) {
   if (!items?.length) return <div className="empty-state"><BookOpen size={24} /><p>{empty}</p></div>;
   return <div className="card-grid three-up">{items.map((article) => <article className="story-card" key={article.id}><div className="story-body"><span className="badge">{article.status || 'published'}</span><h3><Link to={`/article/${article.id}`}>{article.title}</Link></h3><p>{article.summary}</p><Link className="text-link" to={`/article/${article.id}`}>Open article</Link></div></article>)}</div>;
 }
 
-function NotificationsPage() {
+function NotificationsPage({ user }) {
   const [items, setItems] = useState([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -1776,7 +2219,7 @@ function NotificationsPage() {
   }
   if (!localStorage.getItem('cms-token')) return <AccessNotice />;
   return <main className="page-content"><PageHeading eyebrow="Updates" title="Notifications" description="Moderation, freshness and account updates." />
-    {loading ? <div className="page-panel">Loading notifications…</div> : error ? <div className="page-panel error-panel">{error}</div> : items.length ? <div className="notification-list">{items.map((item) => <article className={`notification-item${item.read ? '' : ' unread'}`} key={item.id}><Bell size={18} /><div><strong>{item.title}</strong><small>{new Date(item.createdAt).toLocaleString()}</small></div>{!item.read && <button className="secondary-button" onClick={() => markRead(item.id)}>Mark read</button>}</article>)}</div> : <div className="empty-state">You’re all caught up.</div>}
+    {loading ? <div className="page-panel">Loading notifications…</div> : error ? <div className="page-panel error-panel">{error}</div> : items.length ? <div className="notification-list">{items.map((item) => <article className={`notification-item${item.read ? '' : ' unread'}`} key={item.id}><Bell size={18} /><div><strong>{item.title}</strong><small>{new Date(item.createdAt).toLocaleString()}</small>{user?.role === 'admin' && item.type === 'article_review' && <Link className="text-link" to="/admin/review">Open review queue</Link>}</div>{!item.read && <button className="secondary-button" onClick={() => markRead(item.id)}>Mark read</button>}</article>)}</div> : <div className="empty-state">You’re all caught up.</div>}
   </main>;
 }
 

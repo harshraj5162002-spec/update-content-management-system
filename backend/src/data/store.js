@@ -6,6 +6,7 @@ const store = {
   articleRevisions: [],
   categories: [...categories],
   comments: [...comments],
+  chatMessages: [],
   notifications: [...notifications],
   reports: [],
   appeals: [],

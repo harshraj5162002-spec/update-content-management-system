@@ -45,6 +45,8 @@ async function purgeUserAccount(user, actorId, reason) {
     ['freshnessAlerts', 'authorId'],
     ['appeals', 'authorId'],
     ['reports', 'reporterId'],
+    ['chatMessages', 'senderId'],
+    ['chatMessages', 'recipientId'],
   ];
   for (const [collection, field] of userScopedCollections) {
     store[collection] = store[collection].filter((item) => item[field] !== user.id);

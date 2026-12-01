@@ -290,6 +290,16 @@ test('reader and author signup, login, and article permissions work end to end',
     });
     assert.equal(authorSubmit.status, 200);
     assert.equal(authorSubmit.payload.article.status, 'pending');
+    const reviewAdmin = store.users.find((user) => user.role === 'admin');
+    const adminNotifications = await request('/me/notifications', { token: signToken(reviewAdmin) });
+    assert.equal(adminNotifications.status, 200);
+    assert.ok(adminNotifications.payload.items.some((notification) =>
+      notification.type === 'article_review' &&
+      notification.title.includes(authorSubmit.payload.article.title) &&
+      !notification.read
+    ));
+    const authorNotifications = await request('/me/notifications', { token: authorLogin.payload.token });
+    assert.equal(authorNotifications.payload.items.some((notification) => notification.type === 'article_review'), false);
     const firstRevisionResponse = await request(`/articles/${articleId}/revisions`, { token: authorLogin.payload.token });
     assert.equal(firstRevisionResponse.status, 200);
     assert.equal(firstRevisionResponse.payload.items.length, 1);

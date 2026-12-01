@@ -91,6 +91,22 @@ async function recordArticleRevision(article, source, restoredFromVersion) {
   return revision;
 }
 
+async function notifyAdminsOfSubmission(article, author) {
+  const admins = store.users.filter((user) => user.role === 'admin' && user.status === 'active');
+  await Promise.all(admins.map((admin) => {
+    const notification = {
+      id: `notification-${crypto.randomUUID()}`,
+      userId: admin.id,
+      type: 'article_review',
+      title: `New article awaiting review: “${article.title}” by ${author.name}.`,
+      read: false,
+      createdAt: new Date().toISOString(),
+    };
+    store.notifications.push(notification);
+    return saveRecord('notifications', notification);
+  }));
+}
+
 async function removeArticleDependents(articleId) {
   for (const collection of [...articleDependentCollections, 'articleRevisions']) {
     store[collection] = store[collection].filter((item) => item.articleId !== articleId);
@@ -354,6 +370,7 @@ router.post('/:id/submit', requireAuth, authorize('author', 'admin'), asyncHandl
   await saveRecord('articles', article);
   await recordArticleRevision(article, 'submission');
   await recordAudit({ actorId: req.user.id, action: 'article.submit', targetType: 'article', targetId: article.id, reason: article.moderation.reasons.join('; '), outcome: article.status });
+  await notifyAdminsOfSubmission(article, req.user);
   res.json({ article, moderation: article.moderation });
 }));
 

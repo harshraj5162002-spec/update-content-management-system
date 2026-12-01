@@ -11,6 +11,7 @@ const collectionModels = {
   articleRevisions: models.ArticleRevision,
   categories: models.Category,
   comments: models.Comment,
+  chatMessages: models.ChatMessage,
   moderationResults: models.ModerationResult,
   reports: models.Report,
   appeals: models.Appeal,

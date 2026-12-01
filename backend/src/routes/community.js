@@ -190,6 +190,43 @@ router.get('/authors/:id', (req, res) => {
   });
 });
 
+router.get('/members', requireAuth, (req, res) => {
+  const items = store.users
+    .filter((user) => user.status === 'active')
+    .map((user) => {
+      const stats = getAuthorStats(store.articles, user.id, null, store.engagementEvents);
+      return {
+        member: { ...serializePublicUser(user), joinedAt: user.createdAt || null },
+        stats: {
+          publishedArticles: stats.publishedArticles,
+          views: stats.views,
+          topics: stats.topics,
+        },
+      };
+    })
+    .sort((a, b) => a.member.name.localeCompare(b.member.name));
+  res.json({ items });
+});
+
+router.get('/members/:id', requireAuth, (req, res) => {
+  const member = store.users.find((user) => user.id === req.params.id && user.status === 'active');
+  if (!member) return res.status(404).json({ message: 'Member not found.' });
+
+  const stats = getAuthorStats(store.articles, member.id, null, store.engagementEvents);
+  res.json({
+    member: { ...serializePublicUser(member), joinedAt: member.createdAt || null },
+    stats: {
+      publishedArticles: stats.publishedArticles,
+      views: stats.views,
+      engagementRate: stats.engagementRate,
+      topics: stats.topics,
+    },
+    articles: store.articles
+      .filter((article) => article.authorId === member.id && article.status === 'published')
+      .map(serializePublicArticle),
+  });
+});
+
 router.get('/me/profile', requireAuth, (req, res) => {
   res.json({ user: ownUser(req.user) });
 });

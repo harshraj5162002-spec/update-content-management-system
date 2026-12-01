@@ -12,7 +12,9 @@ const articleRoutes = require('./routes/articles');
 const moderationRoutes = require('./routes/moderation');
 const aiRoutes = require('./routes/ai');
 const communityRoutes = require('./routes/community');
+const chatRoutes = require('./routes/chat');
 const { optionalAuth } = require('./middleware/auth');
+const { attachChatRealtime } = require('./services/chatRealtime');
 const { getTrendingArticles, getRecommendationsForUser, getTopicSnapshot } = require('./services/analytics');
 const { serializePublicArticle } = require('./services/articleSerialization');
 const { purgeExpiredAccounts } = require('./services/accountDeletion');
@@ -48,6 +50,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/articles', optionalAuth, articleRoutes);
 app.use('/api/moderation', moderationRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/chat', chatRoutes);
 app.use('/api', communityRoutes);
 
 app.get('/api/health', (req, res) => {
@@ -88,6 +91,7 @@ async function start() {
   const server = app.listen(port, () => {
     console.log(`Signal CMS API running on port ${port}`);
   });
+  attachChatRealtime(server);
   server.on('error', (error) => {
     if (error.code === 'EADDRINUSE') {
       console.error(`Port ${port} is already in use. Stop the other backend process before starting Signal CMS.`);
